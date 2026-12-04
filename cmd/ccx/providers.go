@@ -17,15 +17,20 @@ type providerEntry struct {
 	resolver resolver
 }
 
-func (p providerEntry) resolveStatusline(ctx context.Context, stdinDoc []byte, now time.Time) *schema.State {
+type statuslineResult struct {
+	state *schema.State
+	ctx   *provider.ContextWindow
+}
+
+func (p providerEntry) resolveStatusline(ctx context.Context, stdinDoc []byte, now time.Time) statuslineResult {
 	if p.spec.ParseStdin == nil {
-		return p.resolver.ResolveDetached(ctx)
+		return statuslineResult{state: p.resolver.ResolveDetached(ctx)}
 	}
-	var snap *schema.Snapshot
+	var proj provider.StdinProjection
 	if stdinDoc != nil {
-		snap = p.spec.ParseStdin(stdinDoc, now)
+		proj = p.spec.ParseStdin(stdinDoc, now)
 	}
-	return p.resolver.ResolveStdin(ctx, snap)
+	return statuslineResult{state: p.resolver.ResolveStdin(ctx, proj.RateLimits), ctx: proj.ContextWindow}
 }
 
 type providers map[string]providerEntry

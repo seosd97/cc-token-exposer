@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/seosd97/cc-token-exposer/internal/provider"
 	"github.com/seosd97/cc-token-exposer/internal/schema"
 	"github.com/spf13/cobra"
 )
@@ -72,13 +73,19 @@ func newStatuslineCmd(ps providers) *cobra.Command {
 					entries = append(entries, entry)
 				}
 			}
-			states := resolveEach(entries, func(e providerEntry) *schema.State { return e.resolveStatusline(ctx, stdinDoc, now) })
+			states := resolveEach(entries, func(e providerEntry) statuslineResult {
+				return e.resolveStatusline(ctx, stdinDoc, now)
+			})
 			groups := make([]providerLine, len(entries))
-			for i, e := range entries {
-				groups[i] = providerLine{name: e.spec.Name, state: states[i]}
+			var ctxWindow *provider.ContextWindow
+			for i, r := range states {
+				groups[i] = providerLine{name: entries[i].spec.Name, state: r.state}
+				if r.ctx != nil {
+					ctxWindow = r.ctx
+				}
 			}
 
-			fmt.Fprintln(out, formatStatuslineGroups(groups, now, colored))
+			fmt.Fprintln(out, formatStatuslineGroups(groups, ctxWindow, now, colored))
 			return nil
 		},
 	}
@@ -91,7 +98,7 @@ type providerLine struct {
 	state *schema.State
 }
 
-func formatStatuslineGroups(groups []providerLine, now time.Time, colored bool) string {
+func formatStatuslineGroups(groups []providerLine, ctxWindow *provider.ContextWindow, now time.Time, colored bool) string {
 	tagged := len(groups) > 1
 	var rendered []string
 	for _, g := range groups {
@@ -103,6 +110,9 @@ func formatStatuslineGroups(groups []providerLine, now time.Time, colored bool) 
 			line = paint(g.name, ansiGray, colored) + " " + line
 		}
 		rendered = append(rendered, line)
+	}
+	if seg := contextSegment(ctxWindow, colored); seg != "" {
+		rendered = append(rendered, seg)
 	}
 	if len(rendered) == 0 {
 		return "⚠ ccx"
@@ -176,6 +186,16 @@ func statusSegment(icon, label string, w *schema.Window, now time.Time, colored 
 		seg += " " + paint("↻ "+humanizeDuration(w.ResetsAt.Sub(now)), ansiGray, colored)
 	}
 	return head + " " + seg
+}
+
+func contextSegment(cw *provider.ContextWindow, colored bool) string {
+	if cw == nil {
+		return ""
+	}
+	head := paint("◫ ctx", ansiGray, colored)
+	gaugeAndPct := fmt.Sprintf("%s %d%%", gauge(cw.Utilization), pct(cw.Utilization))
+	usage := humanizeTokens(cw.UsedTokens) + "/" + humanizeTokens(cw.SizeTokens)
+	return head + " " + paint(gaugeAndPct, utilColor(cw.Utilization), colored) + " " + paint("· "+usage, ansiGray, colored)
 }
 
 func isTerminal(r io.Reader) bool {

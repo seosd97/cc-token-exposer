@@ -47,7 +47,18 @@ type TranscriptProbe interface {
 	Probe(now time.Time) (*schema.LimitHit, error)
 }
 
-type StdinParser func(doc []byte, now time.Time) *schema.Snapshot
+type StdinProjection struct {
+	RateLimits    *schema.Snapshot
+	ContextWindow *ContextWindow
+}
+
+type ContextWindow struct {
+	Utilization float64
+	UsedTokens  int64
+	SizeTokens  int64
+}
+
+type StdinParser func(doc []byte, now time.Time) StdinProjection
 
 type Spec struct {
 	Name         string

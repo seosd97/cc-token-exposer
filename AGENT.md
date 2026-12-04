@@ -39,7 +39,11 @@ housekeeping.**
   the Claude Code statusline (registered via `~/.claude/settings.json` →
   `statusLine.command`). One group per provider, joined by ` │ `. A single
   configured provider renders untagged whichever it is; with several, the
-  claude group stays untagged and the others carry a gray provider tag.
+  claude group stays untagged and the others carry a gray provider tag. A
+  trailing `◫ ctx` group reports the Claude Code session's own context
+  window (used tokens / window size plus CC's own fill percentage) from the
+  same stdin; it is session-local, so it is never cached and never fetched,
+  and it is absent for providers other than claude.
 - `ccx refresh --provider <name>` (hidden) — the detached refresher entry
   point; flag-less `refresh` means claude.
 - `ccx version` — print the injected build version
@@ -98,8 +102,14 @@ cmd/ccx/statusline.go  statusline formatting + raw stdin read. Stdin is read
                      (`auth: "no_plan"`) renders as a gray "no plan" marker
                      so `--provider codex` alone stays meaningful on an
                      API-key account, empty groups are dropped, unknown names
-                     are skipped (never non-zero), and "⚠ ccx" appears only
-                     when every group is empty.
+                     are skipped (never non-zero), the session context
+                     window renders last as its own untagged group
+                     ("◫ ctx ▮▮▯▯▯ 45% · 453k/1M": gray chrome, the same
+                     60/85 alert thresholds, token figures in k/M at three
+                     significant digits, never wrapped by the stale ≈
+                     because it is always this tick's stdin), and "⚠ ccx"
+                     appears only when every group — the context group
+                     included — is empty.
 cmd/ccx/refresh.go   hidden `ccx refresh --provider <name>` (internal): runs
                      that provider's ladder once, discards the State — the
                      detached statusline refresher. refresh_unix.go holds
@@ -138,7 +148,12 @@ internal/
                Creds, Fetcher, Transcript, ParseStdin} — one value per
                provider, built by the provider package, consumed by
                engine.New (name stamp + login hints + ports) and by the CLI
-               (ParseStdin routing).
+               (ParseStdin routing). StdinParser returns a
+               StdinProjection{RateLimits, ContextWindow}: one stdin parse,
+               two planes — the plan snapshot goes to the engine, the
+               session context window only to rendering, so a session-local
+               value can never be cached, served stale or read as a plan
+               window.
   provider/claude/  Everything Claude-specific, exported as Spec(). The
                oauth/usage HTTP Client: Fetch returns
                provider.FetchedSnapshot; decode is the only Claude producer
@@ -163,11 +178,16 @@ internal/
                same rule as the suspect guard). The credential sources:
                file > macOS keychain shell-out, chained by
                DefaultCredentials(). The statusline stdin parser
-               ParseStatuslineStdin (rate_limits -> schema.Snapshot; the
-               Spec's ParseStdin) — tolerant: `used_percentage` or
-               `utilization`; resets_at as ISO or epoch; `model_scoped`
-               keyed by `display_name`; `utilization: null` entries dropped
-               (unknown ≠ 0); `seven_day_opus` backfills Opus only.
+               ParseStatuslineStdin (the Spec's ParseStdin) — tolerant on the
+               plan side: `used_percentage` or `utilization`; resets_at as
+               ISO or epoch; `model_scoped` keyed by `display_name`;
+               `utilization: null` entries dropped (unknown ≠ 0);
+               `seven_day_opus` backfills Opus only. It also lifts
+               `context_window` ({total_input_tokens, context_window_size,
+               used_percentage}) into provider.ContextWindow from its own
+               RawMessage, so a drifted context block cannot cost the plan
+               snapshot; a null `used_percentage`, a zero token count or an
+               unknown size is dropped as unknown.
                live_test.go is the env-gated smoke (`CCX_LIVE_TOKEN`).
   provider/codex/  The Codex provider, exported as Spec() (no Transcript, no
                ParseStdin — stdin rate_limits describe the Claude plan):
@@ -467,6 +487,23 @@ terminates the loop instead of polling forever. Both paths share the flock'd cac
   model_scoped by display_name into ScopedLimits (seven_day_opus only
   backfills Opus); sonnet/oauth_apps/extra_usage are ignored, consistent
   with the API path.
+- statusline stdin also carries the session's context window:
+  `context_window: {total_input_tokens, total_output_tokens,
+  context_window_size, used_percentage|null, remaining_percentage|null,
+  current_usage|null}`, plus `exceeds_200k_tokens` (confirmed on CC
+  2.1.334). `total_input_tokens` is input + cache_creation + cache_read
+  from the MOST RECENT API response, not a session total; both totals are 0
+  before the first response, and after `/compact` `current_usage` is null or
+  all zeros until the next call — unknown, never 0. `used_percentage` is
+  CC's own integer-rounded 0-100 value and ccx renders it verbatim as the
+  gauge instead of recomputing a ratio: the basis is CC's auto-compact
+  window (on 1M-native models the `auto` default compacts near 400K tokens,
+  so a hand-computed percentage against `context_window_size` reads ~37% at
+  the very point CC compacts), and before v2.1.336 the field measured a
+  share of `context_window_size` instead — the same name over a moving
+  meaning, which is why ccx does not recompute it. The token figures
+  (`◫ ctx ▮▮▯▯▯ 45% · 453k/1M`) are context size and current usage, not a
+  second ratio.
 - Codex endpoint: `GET https://chatgpt.com/backend-api/wham/usage` —
   **unofficial**, the call behind Codex CLI's `/status` and `/usage` (the
   base URL is Codex's `chatgpt_base_url` default; ccx hardcodes it). Shape
@@ -1057,3 +1094,26 @@ go vet ./... && gofmt -l .
   `ccx refresh --provider claude`, i.e. an unnamed engine claimed its own
   slot and refreshed Claude's cache. It is a spawn error now, which the
   engine treats like any failed spawn (bounded inline refresh).
+- the session context window is a second data plane, not a plan window:
+  Claude Code's statusline stdin has always carried `context_window`, but
+  ccx dropped it because `StdinParser` returned only a `*schema.Snapshot`.
+  The port now returns a `StdinProjection{RateLimits, ContextWindow}`: the
+  plan snapshot keeps flowing through `ResolveStdin`, while the context
+  window goes straight to rendering as a trailing untagged `◫ ctx` group, so
+  a session-local value can never be cached, served stale, aged by the TTL
+  or read as another session's plan. `schema`, the cache, the engine and the
+  wire contract are untouched (`now` has no stdin and no JSON consumer
+  exists, so nothing is added to `State` yet). The gauge renders CC's own
+  `used_percentage` rather than recomputing
+  `total_input_tokens / context_window_size`: that ratio's basis is CC's
+  auto-compact window (on 1M-native models the `auto` default compacts near
+  400K tokens, so a hand-computed ratio reads ~37% at the very point CC
+  compacts), and before v2.1.336 the same field measured a share of
+  `context_window_size` — a meaning change under a stable name is exactly the
+  drift this project refuses to guess at. The token figures (`453k/1M`, three
+  significant digits, with `999500` as the k/M rounding boundary) sit beside
+  the percentage as context size and usage, not as a second ratio. Unknown is
+  not zero, so a null `used_percentage`, a zero token count or a missing size
+  drops the group (before the first response and right after `/compact`), and
+  `context_window` is parsed from its own RawMessage so a drifted context
+  block cannot cost the plan snapshot.

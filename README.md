@@ -92,7 +92,7 @@ instead of quietly degrading into wrong numbers.
 Prints a single line for the Claude Code statusline:
 
 ```
-◷ 5h ▮▮▯▯▯ 47% ↻ 3h50m · ◷ 7d ▮▯▯▯▯ 23% ↻ 3d16h · ✧ fable ▮▮▮▮▮ 94% ↻ 2d15h
+◷ 5h ▮▮▯▯▯ 47% ↻ 3h50m · ◷ 7d ▮▯▯▯▯ 23% ↻ 3d16h · ✧ fable ▮▮▮▮▮ 94% ↻ 2d15h │ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M
 ```
 
 Register in `~/.claude/settings.json`:
@@ -108,6 +108,8 @@ To see the Codex plan next to it (handy when Codex runs from inside Claude Code)
 ```
 
 A single provider is never tagged, whichever it is: `--provider codex` alone prints the Codex line exactly like the Claude line above. With several providers, the Claude group stays untagged and the others carry a gray name tag.
+
+The trailing `◫ ctx` group is the Claude Code session's own context window — tokens in use over the window size, with Claude Code's own fill percentage (the gauge follows the auto-compact window CC compacts against, so it can fill well before the token ratio does). It comes straight from stdin, is never cached, and is absent before the session's first response, briefly after a `/compact`, and for providers other than Claude Code.
 
 Gauges turn muted yellow at ≥60% and red above 85%. A leading `≈` marks stale cached data; `⚠ login` means credentials need attention (per group); `no plan` means the login carries no plan limits (a Codex API-key login). Set `NO_COLOR` to disable ANSI. The Codex group never waits on the network: it is served from its own cache and healed by a detached background refresh.
 
