@@ -75,9 +75,10 @@ cmd/ccx/main.go      composition root: builds ONE production engine per
 cmd/ccx/providers.go the registry type, comma-list parsing (`--provider`,
                      lower-cased, deduped, empty -> claude), lookup errors and
                      the statusline routing rule: a Spec with ParseStdin is
-                     served via ResolveStdin (with the parsed snapshot, or nil
-                     when stdin carried nothing usable), any other Spec via
-                     ResolveDetached
+                     served via ResolveStdin (with the parsed projection's
+                     RateLimits, or nil when stdin carried nothing usable) and
+                     its ContextWindow rides alongside the State to rendering;
+                     any other Spec via ResolveDetached
 cmd/ccx/cacheadapter.go  adapts internal/cache to the engine's Cache port
                      (a cache miss is a nil entry, not an error) and names
                      the per-provider cache file (`snapshot.json` stays
@@ -92,7 +93,9 @@ cmd/ccx/statusline.go  statusline formatting + raw stdin read. Stdin is read
                      as `now` does, so a worst-case pair of sync fallbacks
                      costs one 5s budget. Colors are alert-only: none below
                      60%, muted yellow from 60%, muted red above 85%; a stale
-                     line renders all gray; NO_COLOR yields plain text.
+                     plan renders all gray (only the plan groups carry age —
+                     the context group is always this tick's stdin); NO_COLOR
+                     yields plain text.
                      Groups are joined by " │ "; when more than one provider
                      is configured the non-claude groups get a gray name tag
                      (keyed off the configured list, not the rendered

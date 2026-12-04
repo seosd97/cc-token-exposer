@@ -22,12 +22,15 @@ const statuslineLong = `Print a single status line for the Claude Code statuslin
 
 Output is one line, e.g.:
 
-    ◔ 5h ▮▯▯▯▯ 23% 4h12m · ◫ 7d ▮▮▯▯▯ 41% 3d12h
+    ◷ 5h ▮▯▯▯▯ 23% ↻ 4h12m · ◷ 7d ▮▮▯▯▯ 41% ↻ 3d12h │ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M
 
-Each window shows a five-cell gauge, percentage, and reset countdown inline.
+Each window shows a five-cell gauge, percentage, and reset countdown inline;
+the trailing "ctx" group is the session's own context window (tokens in use
+over the window size).
 Gauges stay uncolored below 60% utilization and turn muted yellow (≥60) or
 red (>85); icons, labels, and reset countdowns are gray (set NO_COLOR to
-disable ANSI). A leading "≈" marks data served stale from cache; "⚠ login"
+disable ANSI). A leading "≈" marks the plan windows as served stale from
+cache (the ctx group is always this tick's stdin and never stale); "⚠ login"
 means credentials are missing or expired. The command is cache-first: Claude
 Code calls it every few seconds, so within the cache TTL it never touches the
 usage API.
