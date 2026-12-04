@@ -193,10 +193,10 @@ func TestFormatStatuslineGroups(t *testing.T) {
 	codexOK := &schema.State{Auth: schema.AuthOK, Snapshot: &schema.Snapshot{FiveHour: win(18, reset5h), SevenDay: win(60, reset7d)}}
 
 	cases := []struct {
-		name   string
-		groups []providerLine
-		ctx    *provider.ContextWindow
-		want   string
+		name          string
+		groups        []providerLine
+		contextWindow *provider.ContextWindow
+		want          string
 	}{
 		{
 			name:   "claude alone is untagged",
@@ -251,36 +251,36 @@ func TestFormatStatuslineGroups(t *testing.T) {
 			want:   "no plan",
 		},
 		{
-			name:   "context window follows the last provider group",
-			groups: []providerLine{{schema.ProviderClaude, claudeOK}},
-			ctx:    &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
-			want:   "◷ 5h ▮▯▯▯▯ 23% ↻ 4h12m · ◷ 7d ▮▮▯▯▯ 41% ↻ 3d0h │ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
+			name:          "context window follows the last provider group",
+			groups:        []providerLine{{schema.ProviderClaude, claudeOK}},
+			contextWindow: &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
+			want:          "◷ 5h ▮▯▯▯▯ 23% ↻ 4h12m · ◷ 7d ▮▮▯▯▯ 41% ↻ 3d0h │ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
 		},
 		{
-			name:   "context window is the only group when the plan has nothing to show",
-			groups: []providerLine{{schema.ProviderClaude, &schema.State{Auth: schema.AuthOK}}},
-			ctx:    &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
-			want:   "◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
+			name:          "context window is the only group when the plan has nothing to show",
+			groups:        []providerLine{{schema.ProviderClaude, &schema.State{Auth: schema.AuthOK}}},
+			contextWindow: &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
+			want:          "◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
 		},
 		{
-			name:   "context window is not the generic marker on its own",
-			groups: nil,
-			ctx:    &provider.ContextWindow{Utilization: 92, UsedTokens: 920000, SizeTokens: 1000000},
-			want:   "◫ ctx ▮▮▮▮▮ 92% · 920k/1M",
+			name:          "context window is not the generic marker on its own",
+			groups:        nil,
+			contextWindow: &provider.ContextWindow{Utilization: 92, UsedTokens: 920000, SizeTokens: 1000000},
+			want:          "◫ ctx ▮▮▮▮▮ 92% · 920k/1M",
 		},
 		{
 			name: "a stale plan does not make the session context stale",
 			groups: []providerLine{
 				{schema.ProviderClaude, &schema.State{Auth: schema.AuthOK, Stale: true, Snapshot: &schema.Snapshot{FiveHour: win(50, reset5h)}}},
 			},
-			ctx:  &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
-			want: "≈ ◷ 5h ▮▮▮▯▯ 50% ↻ 4h12m │ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
+			contextWindow: &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
+			want:          "≈ ◷ 5h ▮▮▮▯▯ 50% ↻ 4h12m │ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
 		},
 		{
-			name:   "context window stays untagged and last under a tagged provider",
-			groups: []providerLine{{schema.ProviderClaude, claudeOK}, {schema.ProviderCodex, codexOK}},
-			ctx:    &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
-			want:   "◷ 5h ▮▯▯▯▯ 23% ↻ 4h12m · ◷ 7d ▮▮▯▯▯ 41% ↻ 3d0h │ codex ◷ 5h ▮▯▯▯▯ 18% ↻ 4h12m · ◷ 7d ▮▮▮▯▯ 60% ↻ 3d0h │ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
+			name:          "context window stays untagged and last under a tagged provider",
+			groups:        []providerLine{{schema.ProviderClaude, claudeOK}, {schema.ProviderCodex, codexOK}},
+			contextWindow: &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
+			want:          "◷ 5h ▮▯▯▯▯ 23% ↻ 4h12m · ◷ 7d ▮▮▯▯▯ 41% ↻ 3d0h │ codex ◷ 5h ▮▯▯▯▯ 18% ↻ 4h12m · ◷ 7d ▮▮▮▯▯ 60% ↻ 3d0h │ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
 		},
 		{
 			name:   "all groups empty falls back to the generic marker",
@@ -295,7 +295,7 @@ func TestFormatStatuslineGroups(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := formatStatuslineGroups(tc.groups, tc.ctx, now, false); got != tc.want {
+			if got := formatStatuslineGroups(tc.groups, tc.contextWindow, now, false); got != tc.want {
 				t.Errorf("formatStatuslineGroups = %q, want %q", got, tc.want)
 			}
 		})

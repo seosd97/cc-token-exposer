@@ -18,8 +18,8 @@ type providerEntry struct {
 }
 
 type statuslineResult struct {
-	state *schema.State
-	ctx   *provider.ContextWindow
+	state         *schema.State
+	contextWindow *provider.ContextWindow
 }
 
 func (p providerEntry) resolveStatusline(ctx context.Context, stdinDoc []byte, now time.Time) statuslineResult {
@@ -30,7 +30,7 @@ func (p providerEntry) resolveStatusline(ctx context.Context, stdinDoc []byte, n
 	if stdinDoc != nil {
 		proj = p.spec.ParseStdin(stdinDoc, now)
 	}
-	return statuslineResult{state: p.resolver.ResolveStdin(ctx, proj.RateLimits), ctx: proj.ContextWindow}
+	return statuslineResult{state: p.resolver.ResolveStdin(ctx, proj.RateLimits), contextWindow: proj.ContextWindow}
 }
 
 type providers map[string]providerEntry
