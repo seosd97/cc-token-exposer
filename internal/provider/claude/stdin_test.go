@@ -4,28 +4,93 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/seosd97/cc-token-exposer/internal/provider"
 )
 
 func TestParseStatuslineStdin(t *testing.T) {
 	now := time.Date(2026, 6, 12, 12, 0, 0, 0, time.UTC)
 
-	t.Run("malformed JSON yields nil", func(t *testing.T) {
-		if snap := ParseStatuslineStdin([]byte("{not json"), now); snap != nil {
-			t.Fatalf("malformed input should yield nil, got %+v", snap)
+	t.Run("malformed JSON yields no projection", func(t *testing.T) {
+		if proj := ParseStatuslineStdin([]byte("{not json"), now); proj.RateLimits != nil || proj.ContextWindow != nil {
+			t.Fatalf("malformed input should yield an empty projection, got %+v", proj)
 		}
 	})
 
-	t.Run("document without rate_limits yields nil", func(t *testing.T) {
-		if snap := ParseStatuslineStdin([]byte(`{"session_id":"x"}`), now); snap != nil {
-			t.Fatalf("missing rate_limits should yield nil, got %+v", snap)
+	t.Run("document without rate_limits or context_window yields no projection", func(t *testing.T) {
+		if proj := ParseStatuslineStdin([]byte(`{"session_id":"x"}`), now); proj.RateLimits != nil || proj.ContextWindow != nil {
+			t.Fatalf("unrelated document should yield an empty projection, got %+v", proj)
 		}
 	})
 
 	t.Run("rate_limits become a snapshot", func(t *testing.T) {
 		doc := []byte(`{"session_id":"x","rate_limits":{"five_hour":{"utilization":12,"resets_at":"2026-06-12T16:00:00Z"}}}`)
-		snap := ParseStatuslineStdin(doc, now)
+		snap := ParseStatuslineStdin(doc, now).RateLimits
 		if snap == nil || snap.FiveHour == nil || snap.FiveHour.Utilization != 12 {
 			t.Fatalf("five_hour not parsed from rate_limits: %+v", snap)
+		}
+	})
+}
+
+func TestParseStatuslineContextWindow(t *testing.T) {
+	now := time.Date(2026, 6, 12, 12, 0, 0, 0, time.UTC)
+	contextOnly := func(t *testing.T, doc string) *provider.ContextWindow {
+		t.Helper()
+		proj := ParseStatuslineStdin([]byte(doc), now)
+		if proj.RateLimits != nil {
+			t.Fatalf("rate_limits should stay absent, got %+v", proj.RateLimits)
+		}
+		return proj.ContextWindow
+	}
+
+	t.Run("documented shape becomes a context window", func(t *testing.T) {
+		cw := contextOnly(t, `{"context_window":{"total_input_tokens":15500,"total_output_tokens":1200,"context_window_size":200000,"used_percentage":8,"remaining_percentage":92,"current_usage":{"input_tokens":8500,"output_tokens":1200,"cache_creation_input_tokens":5000,"cache_read_input_tokens":2000}}}`)
+		if cw == nil || cw.Utilization != 8 || cw.UsedTokens != 15500 || cw.SizeTokens != 200000 {
+			t.Fatalf("context_window = %+v, want 8%% of 15500/200000", cw)
+		}
+	})
+
+	t.Run("absent context_window is unknown", func(t *testing.T) {
+		if cw := contextOnly(t, `{"session_id":"x"}`); cw != nil {
+			t.Fatalf("absent context_window = %+v, want nil", cw)
+		}
+	})
+
+	t.Run("null used_percentage is unknown", func(t *testing.T) {
+		if cw := contextOnly(t, `{"context_window":{"total_input_tokens":15500,"context_window_size":200000,"used_percentage":null}}`); cw != nil {
+			t.Fatalf("null percentage = %+v, want nil", cw)
+		}
+	})
+
+	t.Run("zero tokens are unknown", func(t *testing.T) {
+		if cw := contextOnly(t, `{"context_window":{"total_input_tokens":0,"context_window_size":200000,"used_percentage":0}}`); cw != nil {
+			t.Fatalf("zero tokens = %+v, want nil", cw)
+		}
+	})
+
+	t.Run("unknown window size is unknown", func(t *testing.T) {
+		if cw := contextOnly(t, `{"context_window":{"total_input_tokens":15500,"used_percentage":8}}`); cw != nil {
+			t.Fatalf("missing size = %+v, want nil", cw)
+		}
+	})
+
+	t.Run("malformed context_window does not drop rate limits", func(t *testing.T) {
+		proj := ParseStatuslineStdin([]byte(`{"rate_limits":{"five_hour":{"used_percentage":12}},"context_window":"nope"}`), now)
+		if proj.ContextWindow != nil {
+			t.Fatalf("malformed context_window = %+v, want nil", proj.ContextWindow)
+		}
+		if proj.RateLimits == nil || proj.RateLimits.FiveHour == nil || proj.RateLimits.FiveHour.Utilization != 12 {
+			t.Fatalf("rate_limits should survive a malformed context_window: %+v", proj.RateLimits)
+		}
+	})
+
+	t.Run("rate limits and context window arrive together", func(t *testing.T) {
+		proj := ParseStatuslineStdin([]byte(`{"rate_limits":{"five_hour":{"used_percentage":12}},"context_window":{"total_input_tokens":15500,"context_window_size":200000,"used_percentage":8}}`), now)
+		if proj.RateLimits == nil || proj.RateLimits.FiveHour == nil {
+			t.Fatalf("rate_limits missing: %+v", proj.RateLimits)
+		}
+		if proj.ContextWindow == nil || proj.ContextWindow.SizeTokens != 200000 {
+			t.Fatalf("context_window missing next to rate_limits: %+v", proj.ContextWindow)
 		}
 	})
 }

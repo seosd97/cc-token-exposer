@@ -9,18 +9,41 @@ import (
 	"github.com/seosd97/cc-token-exposer/internal/schema"
 )
 
-func ParseStatuslineStdin(doc []byte, now time.Time) *schema.Snapshot {
+func ParseStatuslineStdin(doc []byte, now time.Time) provider.StdinProjection {
 	var in struct {
-		RateLimits json.RawMessage `json:"rate_limits"`
+		RateLimits    json.RawMessage `json:"rate_limits"`
+		ContextWindow json.RawMessage `json:"context_window"`
 	}
 	if json.Unmarshal(doc, &in) != nil {
+		return provider.StdinProjection{}
+	}
+	snap, _ := snapshotFromRateLimits(in.RateLimits, now)
+	return provider.StdinProjection{
+		RateLimits:    snap,
+		ContextWindow: contextWindowFromStdin(in.ContextWindow),
+	}
+}
+
+func contextWindowFromStdin(raw json.RawMessage) *provider.ContextWindow {
+	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil
 	}
-	snap, ok := snapshotFromRateLimits(in.RateLimits, now)
-	if !ok {
+	var obj struct {
+		TotalInputTokens int64    `json:"total_input_tokens"`
+		WindowSize       int64    `json:"context_window_size"`
+		UsedPercentage   *float64 `json:"used_percentage"`
+	}
+	if json.Unmarshal(raw, &obj) != nil {
 		return nil
 	}
-	return snap
+	if obj.UsedPercentage == nil || obj.TotalInputTokens <= 0 || obj.WindowSize <= 0 {
+		return nil
+	}
+	return &provider.ContextWindow{
+		Utilization: *obj.UsedPercentage,
+		UsedTokens:  obj.TotalInputTokens,
+		SizeTokens:  obj.WindowSize,
+	}
 }
 
 type rlWindow struct {

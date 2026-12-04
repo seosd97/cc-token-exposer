@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/seosd97/cc-token-exposer/internal/schema"
@@ -69,16 +68,21 @@ func newNowCmd(ps providers) *cobra.Command {
 	return cmd
 }
 
-func resolveEach(entries []providerEntry, fn func(providerEntry) *schema.State) []*schema.State {
-	states := make([]*schema.State, len(entries))
-	var wg sync.WaitGroup
+func resolveEach[T any](entries []providerEntry, fn func(providerEntry) T) []T {
+	type indexed struct {
+		i     int
+		value T
+	}
+	settled := make(chan indexed, len(entries))
 	for i, entry := range entries {
-		wg.Add(1)
 		go func(i int, entry providerEntry) {
-			defer wg.Done()
-			states[i] = fn(entry)
+			settled <- indexed{i: i, value: fn(entry)}
 		}(i, entry)
 	}
-	wg.Wait()
-	return states
+	results := make([]T, len(entries))
+	for range entries {
+		r := <-settled
+		results[r.i] = r.value
+	}
+	return results
 }

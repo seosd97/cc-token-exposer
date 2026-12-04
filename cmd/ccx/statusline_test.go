@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/seosd97/cc-token-exposer/internal/provider"
 	"github.com/seosd97/cc-token-exposer/internal/schema"
 )
 
@@ -194,6 +195,7 @@ func TestFormatStatuslineGroups(t *testing.T) {
 	cases := []struct {
 		name   string
 		groups []providerLine
+		ctx    *provider.ContextWindow
 		want   string
 	}{
 		{
@@ -249,6 +251,38 @@ func TestFormatStatuslineGroups(t *testing.T) {
 			want:   "no plan",
 		},
 		{
+			name:   "context window follows the last provider group",
+			groups: []providerLine{{schema.ProviderClaude, claudeOK}},
+			ctx:    &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
+			want:   "◷ 5h ▮▯▯▯▯ 23% ↻ 4h12m · ◷ 7d ▮▮▯▯▯ 41% ↻ 3d0h │ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
+		},
+		{
+			name:   "context window is the only group when the plan has nothing to show",
+			groups: []providerLine{{schema.ProviderClaude, &schema.State{Auth: schema.AuthOK}}},
+			ctx:    &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
+			want:   "◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
+		},
+		{
+			name:   "context window is not the generic marker on its own",
+			groups: nil,
+			ctx:    &provider.ContextWindow{Utilization: 92, UsedTokens: 920000, SizeTokens: 1000000},
+			want:   "◫ ctx ▮▮▮▮▮ 92% · 920k/1M",
+		},
+		{
+			name: "a stale plan does not make the session context stale",
+			groups: []providerLine{
+				{schema.ProviderClaude, &schema.State{Auth: schema.AuthOK, Stale: true, Snapshot: &schema.Snapshot{FiveHour: win(50, reset5h)}}},
+			},
+			ctx:  &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
+			want: "≈ ◷ 5h ▮▮▮▯▯ 50% ↻ 4h12m │ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
+		},
+		{
+			name:   "context window stays untagged and last under a tagged provider",
+			groups: []providerLine{{schema.ProviderClaude, claudeOK}, {schema.ProviderCodex, codexOK}},
+			ctx:    &provider.ContextWindow{Utilization: 45, UsedTokens: 453000, SizeTokens: 1000000},
+			want:   "◷ 5h ▮▯▯▯▯ 23% ↻ 4h12m · ◷ 7d ▮▮▯▯▯ 41% ↻ 3d0h │ codex ◷ 5h ▮▯▯▯▯ 18% ↻ 4h12m · ◷ 7d ▮▮▮▯▯ 60% ↻ 3d0h │ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M",
+		},
+		{
 			name:   "all groups empty falls back to the generic marker",
 			groups: []providerLine{{schema.ProviderClaude, nil}, {schema.ProviderCodex, &schema.State{Auth: schema.AuthOK}}},
 			want:   "⚠ ccx",
@@ -261,10 +295,53 @@ func TestFormatStatuslineGroups(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := formatStatuslineGroups(tc.groups, now, false); got != tc.want {
+			if got := formatStatuslineGroups(tc.groups, tc.ctx, now, false); got != tc.want {
 				t.Errorf("formatStatuslineGroups = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestContextSegmentKeepsItsAlertColorWhileThePlanIsStale(t *testing.T) {
+	now := time.Date(2026, 6, 12, 12, 0, 0, 0, time.UTC)
+	st := &schema.State{Auth: schema.AuthOK, Stale: true, Snapshot: &schema.Snapshot{FiveHour: win(50, now.Add(time.Hour))}}
+	line := formatStatuslineGroups(
+		[]providerLine{{name: schema.ProviderClaude, state: st}},
+		&provider.ContextWindow{Utilization: 92, UsedTokens: 920000, SizeTokens: 1000000},
+		now, true)
+	if !strings.HasPrefix(line, ansiGray+"≈ ") {
+		t.Fatalf("stale plan should keep the ≈ marker: %q", line)
+	}
+	if !strings.Contains(line, ansiGray+"◫ ctx"+ansiReset) {
+		t.Fatalf("context label should be gray chrome: %q", line)
+	}
+	if !strings.Contains(line, ansiRed+"▮▮▮▮▮ 92%"+ansiReset) {
+		t.Fatalf("context gauge should keep its alert color: %q", line)
+	}
+}
+
+func TestHumanizeTokens(t *testing.T) {
+	cases := []struct {
+		in   int64
+		want string
+	}{
+		{850, "850"},
+		{999, "999"},
+		{1000, "1k"},
+		{1550, "1.55k"},
+		{15500, "15.5k"},
+		{99900, "99.9k"},
+		{200000, "200k"},
+		{453000, "453k"},
+		{999499, "999k"},
+		{999500, "1M"},
+		{1000000, "1M"},
+		{1500000, "1.5M"},
+	}
+	for _, tc := range cases {
+		if got := humanizeTokens(tc.in); got != tc.want {
+			t.Errorf("humanizeTokens(%d) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }
 
@@ -272,11 +349,11 @@ func TestFormatStatuslineGroupsPaintsTheTagGray(t *testing.T) {
 	now := time.Date(2026, 6, 12, 12, 0, 0, 0, time.UTC)
 	claude := &schema.State{Auth: schema.AuthOK, Snapshot: &schema.Snapshot{FiveHour: win(23, now.Add(time.Hour))}}
 	codex := &schema.State{Auth: schema.AuthOK, Snapshot: &schema.Snapshot{FiveHour: win(18, now.Add(time.Hour))}}
-	line := formatStatuslineGroups([]providerLine{{schema.ProviderClaude, claude}, {schema.ProviderCodex, codex}}, now, true)
+	line := formatStatuslineGroups([]providerLine{{schema.ProviderClaude, claude}, {schema.ProviderCodex, codex}}, nil, now, true)
 	if !strings.Contains(line, " │ "+ansiGray+"codex"+ansiReset+" ") {
 		t.Fatalf("tag should be gray chrome: %q", line)
 	}
-	if single := formatStatuslineGroups([]providerLine{{schema.ProviderCodex, codex}}, now, true); strings.Contains(single, "codex") {
+	if single := formatStatuslineGroups([]providerLine{{schema.ProviderCodex, codex}}, nil, now, true); strings.Contains(single, "codex") {
 		t.Fatalf("a single provider must not be tagged: %q", single)
 	}
 }
@@ -303,5 +380,5 @@ func TestReadStdinDocument(t *testing.T) {
 }
 
 func formatStatusline(st *schema.State, now time.Time, colored bool) string {
-	return formatStatuslineGroups([]providerLine{{name: schema.ProviderClaude, state: st}}, now, colored)
+	return formatStatuslineGroups([]providerLine{{name: schema.ProviderClaude, state: st}}, nil, now, colored)
 }

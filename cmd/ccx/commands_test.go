@@ -257,6 +257,61 @@ func TestStatuslineRendersScopedModelsFromStdin(t *testing.T) {
 	}
 }
 
+func TestStatuslineRendersSessionContextFromStdin(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	res := &fakeResolver{st: snapshotState(23, 41, time.Now().UTC().Add(time.Hour))}
+	cmd := newStatuslineCmd(claudeOnly(res))
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetIn(bytes.NewBufferString(
+		`{"rate_limits":{"five_hour":{"used_percentage":23,"resets_at":"2099-01-01T00:00:00Z"}},` +
+			`"context_window":{"total_input_tokens":453000,"context_window_size":1000000,"used_percentage":45}}`))
+	cmd.SetArgs(nil)
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if line := strings.TrimSpace(out.String()); !strings.Contains(line, "│ ◫ ctx ▮▮▯▯▯ 45% · 453k/1M") {
+		t.Fatalf("session context from stdin should render as the last group: %q", line)
+	}
+}
+
+func TestStatuslineRendersSessionContextWithoutPlanData(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	res := &fakeResolver{st: &schema.State{SchemaVersion: schema.Version, Type: schema.TypeError, Auth: schema.AuthOK, Error: "usage refresh in progress; no cache yet"}}
+	cmd := newStatuslineCmd(claudeOnly(res))
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetIn(bytes.NewBufferString(`{"context_window":{"total_input_tokens":453000,"context_window_size":1000000,"used_percentage":45}}`))
+	cmd.SetArgs(nil)
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if line := strings.TrimSpace(out.String()); line != "◫ ctx ▮▮▯▯▯ 45% · 453k/1M" {
+		t.Fatalf("a context-only tick = %q, want the context group alone instead of the generic marker", line)
+	}
+}
+
+func TestStatuslineShowsSessionContextOnlyForClaude(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	res := &fakeResolver{st: snapshotState(18, 60, time.Now().UTC().Add(time.Hour))}
+	cmd := newStatuslineCmd(providers{schema.ProviderCodex: entryFor(schema.ProviderCodex, res)})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetIn(bytes.NewBufferString(
+		`{"rate_limits":{"five_hour":{"used_percentage":23,"resets_at":"2099-01-01T00:00:00Z"}},` +
+			`"context_window":{"total_input_tokens":453000,"context_window_size":1000000,"used_percentage":45}}`))
+	cmd.SetArgs([]string{"--provider", "codex"})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if line := strings.TrimSpace(out.String()); strings.Contains(line, "ctx") {
+		t.Fatalf("a non-claude provider must not render the session context: %q", line)
+	}
+}
+
 func TestFormatStatuslineColorsByThreshold(t *testing.T) {
 	now := time.Now().UTC()
 	st := snapshotState(91, 72, now.Add(2*time.Hour))

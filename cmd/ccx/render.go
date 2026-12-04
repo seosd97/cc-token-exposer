@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -152,4 +153,33 @@ func humanizeDuration(d time.Duration) string {
 		}
 		return fmt.Sprintf("%dm", mins)
 	}
+}
+
+func humanizeTokens(n int64) string {
+	switch {
+	case n < 1000:
+		return strconv.FormatInt(n, 10)
+	case n < 999500:
+		return tokenFigure(float64(n)/1e3) + "k"
+	default:
+		return tokenFigure(float64(n)/1e6) + "M"
+	}
+}
+
+func tokenFigure(v float64) string {
+	switch {
+	case v >= 100:
+		return strconv.FormatFloat(v, 'f', 0, 64)
+	case v >= 10:
+		return trimTokenZeros(strconv.FormatFloat(v, 'f', 1, 64))
+	default:
+		return trimTokenZeros(strconv.FormatFloat(v, 'f', 2, 64))
+	}
+}
+
+func trimTokenZeros(s string) string {
+	if !strings.Contains(s, ".") {
+		return s
+	}
+	return strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
 }
