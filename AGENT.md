@@ -635,6 +635,18 @@ go vet ./... && gofmt -l .
 - **v1.1 (deferred):** burn-rate prediction (additive `prediction` field on
   State) + reintroduce history with an append-on-fresh-fetch rule (no daemon
   needed — at most one line per TTL).
+- **Session context window follow-ups (deferred, from the statusline ctx
+  group):** the context window is rendered only, never on the wire — the
+  first follow-up with a JSON consumer promotes it to an additive
+  `State.context_window`; an auto-compact proximity marker wants CC's own
+  `used_percentage` at its >=2.1.336 meaning plus CC's own window from
+  `/autocompact` / `modelSettings` (ccx reads neither; the resolved value
+  lives in a CC config cache key the binary names
+  `autoCompactWindowsCache`); `now`
+  cannot see a session at all, so a context value there would need the
+  transcript path plus a per-model window table ccx deliberately avoids
+  hardcoding. Codex gains nothing: `--provider codex` has no stdin
+  projection and its TUI has no external-command hook.
 - **v2 (blocked on toolchain):** macOS menubar app (SwiftUI MenuBarExtra) that
   subscribes to a revived `ccx watch --json` NDJSON stream as a subprocess.
   Swift scaffold + UI design doc are preserved in a git stash
