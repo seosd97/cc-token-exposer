@@ -493,18 +493,19 @@ terminates the loop instead of polling forever. Both paths share the flock'd cac
 - statusline stdin also carries the session's context window:
   `context_window: {total_input_tokens, total_output_tokens,
   context_window_size, used_percentage|null, remaining_percentage|null,
-  current_usage|null}`, plus `exceeds_200k_tokens` (confirmed on CC
-  2.1.334). `total_input_tokens` is input + cache_creation + cache_read
-  from the MOST RECENT API response, not a session total; both totals are 0
-  before the first response, and after `/compact` `current_usage` is null or
-  all zeros until the next call — unknown, never 0. `used_percentage` is
-  CC's own integer-rounded 0-100 value and ccx renders it verbatim as the
-  gauge instead of recomputing a ratio: the basis is CC's auto-compact
-  window (on 1M-native models the `auto` default compacts near 400K tokens,
-  so a hand-computed percentage against `context_window_size` reads ~37% at
-  the very point CC compacts), and before v2.1.336 the field measured a
-  share of `context_window_size` instead — the same name over a moving
-  meaning, which is why ccx does not recompute it. The token figures
+  current_usage|null}`, plus the top-level `exceeds_200k_tokens`
+  (confirmed on CC 2.1.334). `total_input_tokens` is input + cache_creation +
+  cache_read from the MOST RECENT API response, not a session total; both
+  totals are 0 before the first response, and after `/compact`
+  `current_usage` is null or all zeros until the next call — unknown, never
+  0. `used_percentage` is CC's own integer-rounded 0-100 value and ccx
+  renders it verbatim as the gauge instead of recomputing a ratio: the basis
+  is CC's auto-compact window (or `context_window_size` when auto-compact is
+  off; on 1M-native models the `auto` default compacts near 400K tokens, so
+  a hand-computed percentage against `context_window_size` reads ~37% at the
+  very point CC compacts), and before v2.1.336 the field measured a share of
+  `context_window_size` instead — the same name over a moving meaning, which
+  is why ccx does not recompute it. The token figures
   (`◫ ctx ▮▮▯▯▯ 45% · 453k/1M`) are context size and current usage, not a
   second ratio.
 - Codex endpoint: `GET https://chatgpt.com/backend-api/wham/usage` —
@@ -1119,16 +1120,13 @@ go vet ./... && gofmt -l .
   or read as another session's plan. `schema`, the cache, the engine and the
   wire contract are untouched (`now` has no stdin and no JSON consumer
   exists, so nothing is added to `State` yet). The gauge renders CC's own
-  `used_percentage` rather than recomputing
-  `total_input_tokens / context_window_size`: that ratio's basis is CC's
-  auto-compact window (on 1M-native models the `auto` default compacts near
-  400K tokens, so a hand-computed ratio reads ~37% at the very point CC
-  compacts), and before v2.1.336 the same field measured a share of
-  `context_window_size` — a meaning change under a stable name is exactly the
-  drift this project refuses to guess at. The token figures (`453k/1M`, three
-  significant digits, with `999500` as the k/M rounding boundary) sit beside
-  the percentage as context size and usage, not as a second ratio. Unknown is
-  not zero, so a null `used_percentage`, a zero token count or a missing size
-  drops the group (before the first response and right after `/compact`), and
-  `context_window` is parsed from its own RawMessage so a drifted context
-  block cannot cost the plan snapshot.
+  `used_percentage` verbatim instead of recomputing a token ratio: that
+  ratio's basis moved under a stable name (the context-window note under
+  Data source notes), and a meaning change under a stable name is exactly
+  the drift this project refuses to guess at. The token figures (`453k/1M`,
+  three significant digits, with `999500` as the k/M rounding boundary) sit
+  beside the percentage as context size and usage, not as a second ratio.
+  Unknown is not zero, so a null `used_percentage`, a zero token count or a
+  missing size drops the group (before the first response and right after
+  `/compact`), and `context_window` is parsed from its own RawMessage so a
+  drifted context block cannot cost the plan snapshot.

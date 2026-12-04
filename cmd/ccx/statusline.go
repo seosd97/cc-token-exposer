@@ -80,15 +80,15 @@ func newStatuslineCmd(ps providers) *cobra.Command {
 				return e.resolveStatusline(ctx, stdinDoc, now)
 			})
 			groups := make([]providerLine, len(entries))
-			var ctxWindow *provider.ContextWindow
+			var contextWindow *provider.ContextWindow
 			for i, r := range states {
 				groups[i] = providerLine{name: entries[i].spec.Name, state: r.state}
-				if r.ctx != nil {
-					ctxWindow = r.ctx
+				if r.contextWindow != nil {
+					contextWindow = r.contextWindow
 				}
 			}
 
-			fmt.Fprintln(out, formatStatuslineGroups(groups, ctxWindow, now, colored))
+			fmt.Fprintln(out, formatStatuslineGroups(groups, contextWindow, now, colored))
 			return nil
 		},
 	}
@@ -101,7 +101,7 @@ type providerLine struct {
 	state *schema.State
 }
 
-func formatStatuslineGroups(groups []providerLine, ctxWindow *provider.ContextWindow, now time.Time, colored bool) string {
+func formatStatuslineGroups(groups []providerLine, contextWindow *provider.ContextWindow, now time.Time, colored bool) string {
 	tagged := len(groups) > 1
 	var rendered []string
 	for _, g := range groups {
@@ -114,7 +114,7 @@ func formatStatuslineGroups(groups []providerLine, ctxWindow *provider.ContextWi
 		}
 		rendered = append(rendered, line)
 	}
-	if seg := contextSegment(ctxWindow, colored); seg != "" {
+	if seg := contextSegment(contextWindow, colored); seg != "" {
 		rendered = append(rendered, seg)
 	}
 	if len(rendered) == 0 {
@@ -183,8 +183,7 @@ func statusSegment(icon, label string, w *schema.Window, now time.Time, colored 
 		return ""
 	}
 	head := paint(icon+" "+label, ansiGray, colored)
-	gaugeAndPct := fmt.Sprintf("%s %d%%", gauge(w.Utilization), pct(w.Utilization))
-	seg := paint(gaugeAndPct, utilColor(w.Utilization), colored)
+	seg := paint(gaugeAndPct(w.Utilization), utilColor(w.Utilization), colored)
 	if w.ResetsAt.After(now) {
 		seg += " " + paint("↻ "+humanizeDuration(w.ResetsAt.Sub(now)), ansiGray, colored)
 	}
@@ -196,9 +195,12 @@ func contextSegment(cw *provider.ContextWindow, colored bool) string {
 		return ""
 	}
 	head := paint("◫ ctx", ansiGray, colored)
-	gaugeAndPct := fmt.Sprintf("%s %d%%", gauge(cw.Utilization), pct(cw.Utilization))
 	usage := humanizeTokens(cw.UsedTokens) + "/" + humanizeTokens(cw.SizeTokens)
-	return head + " " + paint(gaugeAndPct, utilColor(cw.Utilization), colored) + " " + paint("· "+usage, ansiGray, colored)
+	return head + " " + paint(gaugeAndPct(cw.Utilization), utilColor(cw.Utilization), colored) + " " + paint("· "+usage, ansiGray, colored)
+}
+
+func gaugeAndPct(u float64) string {
+	return fmt.Sprintf("%s %d%%", gauge(u), pct(u))
 }
 
 func isTerminal(r io.Reader) bool {
